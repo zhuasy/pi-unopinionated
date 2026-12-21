@@ -308,7 +308,7 @@ test('successful child exits after acknowledgement; send resumes its UUID on a f
   const original = args();
   assert.deepEqual(first.tasks, ['private']);
   await first.settle();
-  assert.equal(first.state.closed, true);
+  await t.waitFor(() => assert.ok(first.state.closed));
   assert.equal(results[0].content, '[Subagent review: finished]\ndone');
   const next = await send('private followup');
   assert.equal(next.structuredContent.id, 'a1');
@@ -321,14 +321,15 @@ test('successful child exits after acknowledgement; send resumes its UUID on a f
   const second = await connect();
   assert.deepEqual(second.tasks, ['private followup']);
   await second.settle();
-  assert.equal(second.state.closed, true);
+  await t.waitFor(() => assert.ok(second.state.closed));
   assert.equal(results.length, 2);
 });
 
 test('unacknowledged success does not close the pane', { timeout: 5000 }, async (t) => {
-  const { connect, results } = await lifecycle(t, false, true);
+  const { connect, results, info } = await lifecycle(t, false, true);
   const { state, settle } = await connect();
   await settle();
+  await t.waitFor(async () => assert.equal((await info()).status, 'closed'));
   assert.equal(state.closed, false);
   assert.equal(results.length, 0);
 });
@@ -336,6 +337,7 @@ test('unacknowledged success does not close the pane', { timeout: 5000 }, async 
 for (const reason of [
   'error', 'aborted', 'interactive', 'prompt', 'editor', 'keepOpen', 'unsaved',
   'busy', 'pending', 'wrong session', 'blank reply', 'lost file during ack', 'user bash during ack',
+  'session changed during ack',
 ]) {
   test(reason + ' leaves the child connected', { timeout: 5000 }, async (t) => {
     const { connect, results, send, file } = await lifecycle(t, reason === 'keepOpen');
@@ -352,6 +354,7 @@ for (const reason of [
       reason === 'blank reply' ? '  ' : 'done',
     );
     if (reason === 'lost file during ack') rmSync(file);
+    if (reason === 'session changed during ack') state.id = 'other';
     if (reason === 'user bash during ack') events.user_bash();
     await settling;
     await t.waitFor(() => assert.equal(results.length, 1));
@@ -372,7 +375,7 @@ test('reply wording cannot veto closing, but an unsaved full reply does', { time
   await send('more');
   await t.waitFor(() => assert.equal(tasks.length, 2));
   await settle('stop', 'An ordinary answer: Open the Rex terminal.]');
-  assert.equal(state.closed, true);
+  await t.waitFor(() => assert.ok(state.closed));
 });
 
 test('a new task overtaking a result invalidates the old close request', { timeout: 5000 }, async (t) => {
@@ -381,33 +384,50 @@ test('a new task overtaking a result invalidates the old close request', { timeo
   const first = settle('stop', 'stale');
   await send('next'); // before the parent reads the result
   await first;
-  assert.deepEqual(tasks, ['private', 'next']);
+  await t.waitFor(() => assert.deepEqual(tasks, ['private', 'next']));
   assert.equal(state.closed, false);
   await settle();
-  assert.equal(state.closed, true);
+  await t.waitFor(() => assert.ok(state.closed));
   assert.deepEqual(results.map(r => r.content), ['[Subagent review: finished]\ndone']);
 });
 
-test('a timed-out acknowledgement cannot retire the next turn', { timeout: 5000 }, async (t) => {
+test('a delayed acknowledgement still retires an idle saved child', { timeout: 5000 }, async (t) => {
+  const { connect, results, info } = await lifecycle(t);
+  const { state, settle } = await connect();
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const settling = settle();
+  t.mock.timers.tick(10_000); // Parent has not read the result yet.
+  assert.equal(state.closed, false);
+  t.mock.timers.reset();
+  await settling;
+  await t.waitFor(() => assert.equal(results.length, 1));
+  await t.waitFor(() => assert.ok(state.closed, 'child ignored the delayed acknowledgement'), { timeout: 1000 });
+  await t.waitFor(async () => assert.equal((await info()).block, undefined));
+});
+
+test('a draft entered during a delayed acknowledgement keeps the same child connected', { timeout: 5000 }, async (t) => {
   const { connect, send, results } = await lifecycle(t);
   const { state, tasks, settle } = await connect();
   t.mock.timers.enable({ apis: ['setTimeout'] });
   const first = settle();
-  t.mock.timers.tick(2000); // before the parent can read the result
-  await first;
+  t.mock.timers.tick(10_000);
+  state.editor = 'draft';
   t.mock.timers.reset();
+  await first;
   await t.waitFor(() => assert.equal(results.length, 1));
   await send('next');
   await t.waitFor(() => assert.deepEqual(tasks, ['private', 'next']));
   assert.equal(state.closed, false);
+  state.editor = '';
   await settle();
-  assert.equal(state.closed, true);
+  await t.waitFor(() => assert.ok(state.closed));
 });
 
 test('failed resume leaves the same saved session available for retry', { timeout: 5000 }, async (t) => {
   const { connect, send, args, id } = await lifecycle(t);
   const first = await connect();
   await first.settle();
+  await t.waitFor(() => assert.ok(first.state.closed));
   const path = process.env.PATH;
   process.env.PATH = join(homedir(), 'missing');
   await assert.rejects(send('retry'), /ENOENT/);
@@ -421,8 +441,8 @@ test('a saved full reply can close after delivery', { timeout: 5000 }, async (t)
   const { connect, results } = await lifecycle(t);
   const { state, settle } = await connect();
   await settle('stop', 'x'.repeat(7000));
+  await t.waitFor(() => assert.ok(state.closed));
   assert.match(results[0].content, /Full response:/);
-  assert.equal(state.closed, true);
 });
 
 // Hold the child's close confirmation so sends can deterministically race it.
