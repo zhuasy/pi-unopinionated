@@ -173,13 +173,13 @@ function child(pi: ExtensionAPI, path: string) {
   pi.on('session_start', (_, ctx) => {
     if (socket) return;
     socket = createConnection(path);
-    socket.once('close', () => pending?.acknowledge(false));
+    socket.once('close', () => { pending = undefined; });
     receive(socket, (msg) => {
       if (msg.ack !== undefined) {
         if (pending && pending.turn === msg.ack) pending.acknowledge(msg.close === true);
         return;
       }
-      pending?.acknowledge(false);
+      pending = undefined;
       if (msg.stop) {
         ctx.abort();
         ctx.shutdown();
@@ -230,7 +230,7 @@ function child(pi: ExtensionAPI, path: string) {
     final = message.content.flatMap((b) => (b.type === 'text' ? [b.text] : [])).join('\n');
     failed = message.stopReason !== 'stop';
   });
-  pi.on('agent_settled', async ({ aborted }, ctx) => {
+  pi.on('agent_settled', ({ aborted }, ctx) => {
     running = false;
     if (delegatedTurn === undefined || !socket?.writable) return;
     const turn = delegatedTurn;
@@ -244,30 +244,32 @@ function child(pi: ExtensionAPI, path: string) {
     const saved =
       complete && !human && file && existsSync(file) ? ctx.sessionManager.getSessionId() : undefined;
     socket.write(JSON.stringify({ status, text: reply.text, turn, saved }) + '\n');
-    if (!saved) return;
+    if (!saved || !file) return;
 
-    // Never retire a pane on a lost acknowledgement or a new task.
-    const { promise, resolve } = Promise.withResolvers<boolean>();
-    pending = { turn, acknowledge: resolve };
-    const timer = setTimeout(() => resolve(false), 2000);
-    const accepted = await promise;
-    clearTimeout(timer);
-    if (pending.turn === turn) pending = undefined;
-    if (!socket.writable) return;
-    const closing =
-      accepted &&
-      !human &&
-      delegatedTurn === undefined &&
-      ctx.isIdle() &&
-      !ctx.hasPendingMessages() &&
-      !ctx.ui.getEditorText() &&
-      ctx.sessionManager.getSessionFile() === file &&
-      !!file &&
-      existsSync(file);
-    socket.write(JSON.stringify({ closing, turn }) + '\n');
-    if (closing) ctx.shutdown();
+    // A busy parent may take seconds to read the result. Don't block settlement
+    // or expire the acknowledgement while this is still the same idle turn.
+    pending = {
+      turn,
+      acknowledge(accepted) {
+        pending = undefined;
+        if (!socket?.writable) return;
+        const closing =
+          accepted &&
+          !human &&
+          delegatedTurn === undefined &&
+          ctx.isIdle() &&
+          !ctx.hasPendingMessages() &&
+          !ctx.ui.getEditorText() &&
+          ctx.sessionManager.getSessionId() === saved &&
+          ctx.sessionManager.getSessionFile() === file &&
+          existsSync(file);
+        socket.write(JSON.stringify({ closing, turn }) + '\n');
+        if (closing) ctx.shutdown();
+      },
+    };
   });
   pi.on('session_shutdown', () => {
+    pending = undefined;
     socket?.end();
   });
 }
