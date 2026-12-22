@@ -135,6 +135,7 @@ Use a Rex version with built-in Pi recovery. Setup never writes Rex configuratio
 | **Alt+S** | Park, restore or swap one [unsent draft](#writing-and-reading). |
 | **Tab** after an inline `/skill:` prefix | Complete a [visible skill reference](#writing-and-reading). |
 | `/jobs` | Inspect [background jobs](runtime.md#background-jobs). Use `/jobs stop ID` to cancel or `/jobs history` for recorded outcomes. |
+| `/rename <name>` | Rename the Pi session and its Rex tab (only its pane in a split). Use `/rename` alone for a prompt. |
 | `/new` · `/clear` | Start a fresh session. This doesn't delete saved transcripts. |
 | `/compact` | Summarize older work and keep a recent tail. [Context behavior](runtime.md#working-context). |
 | `/fast` | Toggle priority for `openai-codex/gpt-6.3-astra` only. Persists across sessions and can increase usage. It does not apply to the default Devin provider. |

@@ -19,6 +19,34 @@ test('/clear starts a fresh session without carrying over context', async () => 
   assert.deepEqual(calls, [[]]);
 });
 
+test('/rename sets the Pi session name directly or prompts without clearing it on cancel', async () => {
+  let rename!: Function;
+  const names: string[] = [];
+  const notifications: string[] = [];
+  sessionBasics({
+    on() {},
+    registerCommand(name: string, command: { handler: Function }) {
+      if (name === 'rename') rename = command.handler;
+    },
+    getSessionName: () => names.at(-1),
+    setSessionName: (name: string) => names.push(name),
+  } as any);
+
+  const notify = (message: string) => notifications.push(message);
+  await rename('  Login bug  ', { ui: { notify } });
+  assert.deepEqual(names, ['Login bug']);
+
+  for (const answer of [undefined, '  ', '  Login fix  ']) {
+    const input = async (_title: string, placeholder: string) => {
+      assert.equal(placeholder, 'Login bug');
+      return answer;
+    };
+    await rename('', { ui: { input, notify } });
+  }
+  assert.deepEqual(names, ['Login bug', 'Login fix']);
+  assert.deepEqual(notifications, ['Session name set: Login bug', 'Session name set: Login fix']);
+});
+
 test('Bash defaults apply only to omitted timeouts, including nested calls', () => {
   let handle!: Function;
   sessionBasics({
