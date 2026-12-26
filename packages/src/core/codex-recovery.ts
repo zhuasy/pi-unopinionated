@@ -11,11 +11,11 @@ type Codex = {
   resetOpenAICodexWebSocketDebugStats(id: string): void;
 };
 
-// Pi 1.10.0 keeps its fallback flag in the bundled provider, not the standalone
+// Pi keeps its fallback flag in the bundled provider, not the standalone
 // pi-ai module. Its session-scoped stats reset also clears that flag. Only use
 // the running CLI's own build; leave other versions and SDK hosts untouched.
 function bundledCodex(): Codex | undefined {
-  if (VERSION !== '1.10.0' || !process.argv[1]) return;
+  if (!['1.10.0', '1.11.0', '1.12.0'].includes(VERSION) || !process.argv[1]) return;
   try {
     const bundle = join(getPackageDir(), 'dist', 'bundle');
     const cli = realpathSync(process.argv[1]);

@@ -56,7 +56,6 @@ A [background job](docs/runtime.md#background-jobs) runs a shell command. It doe
 
 - [Setup and integrations](docs/setup.md#what-stays-on-each-machine) — web search, PDF extraction, Reducto Office and provider logins.
 - [Runtime guide](docs/runtime.md) — job lifetimes, agent permissions and [working context](docs/runtime.md#working-context).
-- [Evaluations](evals/README.md) — what we tested and why some tools stay off by default.
 - [Development](ARCHITECTURE.md#verification) — dependencies and offline checks.
 
 Inspired by Microsoft’s [FreeHand](https://microsoft.github.io/FreeHand/).

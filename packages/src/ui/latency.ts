@@ -39,7 +39,7 @@ function report(t: Trace) {
 	row(t.ready, "Request prepared" + prep);
 	row(t.headers, "Response headers");
 	if (t.event !== undefined) {
-		// Pi 1.10's Codex adapter only calls onResponse on the HTTP path.
+		// Pi's Codex adapter only calls onResponse on the HTTP path.
 		const transport = t.codex ? (t.headers === undefined ? " · WebSocket" : " · HTTP/SSE") : "";
 		row(t.event, "First provider event" + transport);
 	}

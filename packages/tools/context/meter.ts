@@ -1,6 +1,6 @@
 import { DEFAULT_COMPACTION_SETTINGS, type CodemodeStoreEntryData, type ExtensionAPI, type ExtensionContext } from '@earendil-works/pi-coding-agent';
 
-// Pi 1.10.0 counts UTF-16 characters in the key plus the serialized value.
+// Pi counts UTF-16 characters in the key plus the serialized value.
 // Never put values or arbitrary key text in the model's context.
 function storeWarning(values: Map<string, unknown>) {
   const limit = 1024 * 1024;

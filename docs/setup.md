@@ -52,7 +52,7 @@ cd ~/pi-unopinionated
 
 #### What the local installer changes
 
-- Existing Pi installations are kept. If missing, Pi 1.10.0 is installed using your global npm prefix. Use a writable prefix; the installer prints a PATH fix if needed.
+- Existing Pi installations are kept. If missing, Pi 1.12.0 is installed using your global npm prefix. Use a writable prefix; the installer prints a PATH fix if needed.
 - Setup registers the same [Pi package](../package.json) as the Git install. It backs up changed settings under the profile’s `backups/`, keeps unrelated packages, and preserves existing model choices, MCP config and conflicting prompt/theme files. It doesn't install credentials, sessions or keybindings.
 - The installer records the checkout path and the profile links it manages in `.pi-unopinionated.json` inside the Pi profile. To move a checkout, move the directory first, then run `./install.sh --dry-run` from the new location. Review the plan and rerun without `--dry-run`. If the old checkout is still installed, setup stops rather than switching between two working copies.
 - If a required step fails, fix the reported issue and rerun. Run `./install.sh --help` for options.
@@ -151,15 +151,15 @@ Use a Rex version with built-in Pi recovery. Setup never writes Rex configuratio
 
 In ordinary prose, type a space followed by `/skill:` and a partial skill name, then **Tab**. One match inserts the name and quoted local file path; multiple matches open a picker. Review the path before sending: it becomes part of the prompt. No skill body is loaded by the completion and unaccepted mentions aren't rewritten on submission. Leading commands still use Pi’s native handling.
 
-In Pi 1.10 fullscreen, scrolling up keeps the same passage near the top while you resize or replies arrive. Scroll to the end to follow new replies again. This is a display-only adjustment; if a message disappears, the viewport runs out of space or the layout isn't recognized, normal Pi scrolling applies. Regular terminal scrollback stays native.
+Pi handles fullscreen scrollback. Scroll to the end to follow new replies. Resizing keeps your place in Pi 1.11+, but removing an earlier message can shift the visible passage.
 
 Assistant level 3–6 headings now use Pi's bold level 2 style without a literal `###` prefix. The display transform only affects top-level headings, not saved Markdown, code samples, user prompts or the model's input.
 
 ### Latency and transport
 
-Run `/latency` after a prompt to see cumulative timings for its first model call. For a queued prompt, “Queue wait ended” marks delivery to the agent. The next row shows both time since submit and time spent preparing the request after delivery. “Request prepared” is Pi’s payload hook, before serialization and network I/O. For Codex on Pi 1.10.0, the first event is labeled HTTP/SSE if Pi received HTTP response headers, or WebSocket otherwise. This doesn't tell you whether the server reused the prompt. The first nonempty delta may be hidden thinking or tool arguments; the render time is when Pi draws assistant text or a compact activity row, not when the terminal paints pixels. The requested tier comes from the payload hook or the Fast extension when it adds priority. The reported tier comes from the completion event. [ChatGPT-authenticated Codex can report `default` even with Fast enabled](https://github.com/openai/codex/issues/14204#issuecomment-4033184620). Only the latest sample is kept in memory. No prompt or response content is recorded by the diagnostic.
+Run `/latency` after a prompt to see cumulative timings for its first model call. For a queued prompt, “Queue wait ended” marks delivery to the agent. The next row shows both time since submit and time spent preparing the request after delivery. “Request prepared” is Pi’s payload hook, before serialization and network I/O. For Codex, the first event is labeled HTTP/SSE if Pi received HTTP response headers, or WebSocket otherwise. This doesn't tell you whether the server reused the prompt. The first nonempty delta may be hidden thinking or tool arguments; the render time is when Pi draws assistant text or a compact activity row, not when the terminal paints pixels. The requested tier comes from the payload hook or the Fast extension when it adds priority. The reported tier comes from the completion event. [ChatGPT-authenticated Codex can report `default` even with Fast enabled](https://github.com/openai/codex/issues/14204#issuecomment-4033184620). Only the latest sample is kept in memory. No prompt or response content is recorded by the diagnostic.
 
-The bundled Pi 1.10.0 CLI normally stays on HTTP after a Codex WebSocket failure. The [recovery extension](../packages/src/core/codex-recovery.ts) clears that session’s fallback flag and transport counters before a later request. A mid-stream disconnect allows a retry on the next request. If Pi fell back before streaming, the first request on fallback starts a one-minute cooldown. Further resets are at least five minutes apart. No background calls, message replays, or changes to your configured transport. Unsupported builds keep Pi’s normal behavior.
+The bundled Pi 1.12.0 CLI normally stays on HTTP after a Codex WebSocket failure. The [recovery extension](../packages/src/core/codex-recovery.ts) clears that session’s fallback flag and transport counters before a later request. A mid-stream disconnect allows a retry on the next request. If Pi fell back before streaming, the first request on fallback starts a one-minute cooldown. Further resets are at least five minutes apart. No background calls, message replays, or changes to your configured transport. Unsupported builds keep Pi’s normal behavior.
 
 ## Codemode activity labels
 
@@ -226,7 +226,7 @@ Only recognized legacy profiles migrate stock Devin and Morph registrations and 
 | Extension registration and dependencies | [Root manifest](../package.json) · [Source](../packages/) |
 | Installation and credential helpers | [bootstrap.sh](../bootstrap.sh) · [install.sh](../install.sh) · [scripts/](../scripts/) |
 | Profile and integration tests | [tests/](../tests/) |
-| Context, skill discovery, handoff and terminal evaluations | [Evidence and decisions](../evals/README.md) |
+| Context evaluations | [Replays and coding trials](../evals/context/README.md) |
 
 Only the system prompt needs a profile link. Pi loads the extensions and theme directly from the package. Reinstalling fills missing settings and creates MCP configuration only if absent.
 

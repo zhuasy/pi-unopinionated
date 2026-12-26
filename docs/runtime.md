@@ -103,7 +103,7 @@ Use `/devin-status` instead to see quota yourself without giving this tool to th
 
 ## Codemode storage
 
-`store(key, value)` is for small state like IDs and paths, not copies of prompts or files. It persists on the session branch across compaction and resume. Pi 1.10.0 allows 262,144 JSON characters per value and 1,048,576 total including keys. Above 80% the meter shows remaining space and up to three large short key names, never values. Keep sensitive data out of key names.
+`store(key, value)` is for small state like IDs and paths, not copies of prompts or files. It persists on the session branch across compaction and resume. Pi 1.12.0 allows 262,144 JSON characters per value and 1,048,576 total including keys. Above 80% the meter shows remaining space and up to three large short key names, never values. Keep sensitive data out of key names.
 
 To recover space, run `store('obsolete-key', undefined)` in a **separate successful call**. A script error rolls back all its store writes, but not tools it already ran. For parallel agents pass the task directly to `spawn`; keep larger shared material in a file under `~/Temp`.
 

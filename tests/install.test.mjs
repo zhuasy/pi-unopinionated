@@ -29,7 +29,7 @@ function fixture(t) {
   }
   stub('npm', `if [[ $1 == prefix ]]; then echo "$HOME"; exit; fi
     echo "npm $*" >> "$HOME/calls"`);
-  stub('pi', 'echo 1.10.0');
+  stub('pi', 'echo 1.12.0');
   stub('rex', `echo "rex $*" >> "$HOME/calls"; echo 'pi (built in)'`);
   const runFrom = (checkout, ...args) => {
     const result = spawnSync('/bin/bash', [join(checkout, 'install.sh'), ...args], {
@@ -510,7 +510,7 @@ test('piped setup registers one Pi package, backs up original settings and avoid
   writeFileSync(join(profile, 'SYSTEM.md'), 'my prompt');
   stub('curl', 'echo curl >> "$HOME/calls"; exit 1');
   stub('git', `if [[ $3 == config ]]; then echo https://github.com/zhuasy/pi-unopinionated; fi`);
-  stub('pi', `if [[ $1 == --version ]]; then echo 1.10.0; exit; fi
+  stub('pi', `if [[ $1 == --version ]]; then echo 1.12.0; exit; fi
     echo "pi $*" >> "$HOME/calls"
     set -e
     dir="$PI_CODING_AGENT_DIR/git/github.com/zhuasy/pi-unopinionated"

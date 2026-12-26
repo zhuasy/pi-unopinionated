@@ -1,4 +1,4 @@
-"""Offline Linux PTY regression for the installed package. Run with python3 terminal.py."""
+"""Offline PTY regression for the installed package. Run with python3 terminal.py."""
 import errno
 import fcntl
 import json
@@ -13,24 +13,24 @@ import tempfile
 import termios
 import time
 
-ROOT = Path(__file__).resolve().parents[2]
+ROOT = Path(__file__).resolve().parents[1]
 PI = ROOT / "node_modules/.bin/pi"
 
 # The extension only observes real Pi screen rows, positions the initial scroll
 # and supplies fixture data. Switch chats and type via the terminal, not the SDK.
 OBSERVER = r"""
 import fs from 'node:fs';
-import { stripTerminalSequences } from '@earendil-works/pi-tui';
+import { stripTerminalSequences, visibleWidth } from '@earendil-works/pi-tui';
 export default function(pi) {
   let timer, ui;
   pi.on('session_start', (_, ctx) => {
     ctx.ui.setWidget('observe', tui => {
       ui = tui;
       timer = setInterval(() => {
-        const screen = tui.getScreenLines().map(s => stripTerminalSequences(s).trim());
+        const rows = tui.getScreenLines();
+        const screen = rows.map(s => stripTerminalSequences(s).trim());
         fs.writeFileSync('state.tmp', JSON.stringify({
-          id: ctx.sessionManager.getSessionId(), screen, width: tui.terminal.columns,
-          height: tui.layoutRoot.entries[0].component.children[0].childLines?.lines.length,
+          id: ctx.sessionManager.getSessionId(), screen, width: visibleWidth(rows[0] ?? ''),
           draft: ctx.ui.getEditorText(),
           reports: ctx.sessionManager.getBranch().filter(e => e.customType === 'rex-agent-result').length,
         }));
@@ -45,7 +45,7 @@ export default function(pi) {
   }) });
   pi.registerCommand('step', { handler: async () => {
     const view = ui.layoutRoot.entries[0].component;
-    view.scrollTo(view.children[0].childLines.lines.findIndex(s => s.includes('Step 3:')));
+    view.scrollTo(view.render(ui.terminal.columns).findIndex(s => s.includes('Step 3:')));
   }});
   pi.registerCommand('back', { handler: async (_, ctx) => { await ctx.switchSession(process.cwd()+'/origin.jsonl'); } });
 }
@@ -111,12 +111,14 @@ echo '{"block_ids":["fake"]}'
         os.write(fd, b'/receipt\r')
         wait('job summary', lambda s: '294 passed, 0 failed. One PDF test skipped: Poppler was missing.' in ' '.join(s['screen']))
         os.write(fd, b'/step\r')
-        wait('scrollback', lambda s: 'Step 3: Choose a folder' in s['screen'][0])
-        before = json.loads((d/'state').read_text())['height']
+        def at_step(width):
+            return lambda s: s['width'] == width and 'Step 3: Choose a folder' in s['screen'][0]
+
+        wait('scrollback', at_step(112))
         resize(fd, 42)
-        wait('resize', lambda s: s['width'] == 42 and s['height'] > before and 'Step 3: Choose a folder' in s['screen'][0])
+        wait('resize', at_step(42))
         resize(fd, 112)
-        wait('rewiden', lambda s: s['width'] == 112 and s['height'] == before and 'Step 3: Choose a folder' in s['screen'][0])
+        wait('rewiden', at_step(112))
         os.write(fd, b'/agent --name=Code_review Check this\r')
         wait('launch', lambda s: (d/'endpoint').exists())
         with socket.socket(socket.AF_UNIX) as child:

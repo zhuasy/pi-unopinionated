@@ -2,7 +2,6 @@ import { homedir } from 'node:os';
 import { isAbsolute, relative, resolve, sep } from 'node:path';
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
-import { keepReadingPosition } from './reading-position.ts';
 import { FooterEditor } from './footer-editor.ts';
 import { registerWorking } from './working.ts';
 import { formatContext } from './footer-format.ts';
@@ -48,10 +47,8 @@ export function registerFooter(pi: ExtensionAPI) {
 
     ctx.ui.setFooter((tui, theme, data) => {
       rerender = () => tui.requestRender();
-      let detach: (() => void) | undefined;
       return {
         render(width) {
-          detach ??= keepReadingPosition(tui);
           const margin = width >= 30 ? 2 : 0;
           const room = width - 2 * margin;
           const percent = formatContext(ctx.getContextUsage()?.percent ?? null, theme);
@@ -79,7 +76,7 @@ export function registerFooter(pi: ExtensionAPI) {
           return [' '.repeat(margin) + left + ' '.repeat(gap) + right];
         },
         invalidate() {},
-        dispose() { detach?.(); rerender = undefined; },
+        dispose() { rerender = undefined; },
       };
     });
   });

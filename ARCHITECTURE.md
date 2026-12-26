@@ -36,14 +36,13 @@ Neither [context experiment](docs/runtime.md#working-context) is registered by d
 | Codemode activity and errors | [Renderer](packages/src/ui/compact-ui.ts), [error explanations](packages/src/ui/postmortem.ts), [diff formatting](packages/src/ui/polish.ts), [write previews](packages/src/ui/write-preview.ts) |
 | Draft and skill completion | [In-memory slot](packages/src/ui/draft.ts), [explicit Tab completion](packages/src/ui/skill-completion.ts). [Assistant Markdown](packages/src/ui/compact-ui.ts) changes only the display copy. |
 | Status line and colors | [Footer](packages/src/ui/footer.ts), [composer](packages/src/ui/footer-editor.ts) and [working spinners](packages/src/ui/spinners/index.ts). [Clean Dark](profile/themes/clean-dark.json) is an optional theme. |
-| Fullscreen reading position | [Footer](packages/src/ui/footer.ts) mounts a reversible [scroll anchor](packages/src/ui/reading-position.ts) on the Pi 1.10 primary view. It reads private layout snapshots, not message or session data. Unknown layouts keep native behavior. |
 | Subagent status and controls | [Agent strip](packages/tools/subagents/agent-strip.ts) displays activity. [Rex](packages/tools/subagents/rex-agents.ts) handles `/agent` and `/agents`. An in-memory inbox per session routes results within a single TUI. Only the public title and status cross chats. |
 | Priority requests and session defaults | [`/fast`](packages/src/core/fast.ts), [shell timeout and clipboard behavior](packages/src/core/session-basics.ts), [profile defaults](profile/defaults.json) |
 | Model providers and login | [Codex WebSocket recovery](packages/src/core/codex-recovery.ts), [Devin](packages/pi-better-devin-auth/extensions/index.ts) and [Morph](packages/pi-morph/extensions/morph.ts) |
 
 ## Verification
 
-Use the Node 24 version in [`.nvmrc`](.nvmrc) and run `npm ci`. No global Pi install or provider login is needed. Install Poppler (`pdftotext`) to include local PDF extraction. On Linux, Python 3 enables the [terminal regression test](evals/rendering/terminal.py).
+Use the Node 24 version in [`.nvmrc`](.nvmrc) and run `npm ci`. No global Pi install or provider login is needed. Install Poppler (`pdftotext`) to include local PDF extraction. On macOS and Linux, Python 3 enables the [terminal regression test](tests/terminal.py).
 
 ```sh
 npm run check -- tests/documentation.test.mjs                # local links, headings, assets and example syntax
@@ -53,8 +52,6 @@ npm run check                                                # all suites and ty
 ```
 
 [The check script](scripts/check.sh) creates a temporary Pi profile and clears inherited Rex and optional tool flags. Focused runs accept Node test flags and paths, not type checks. The full check runs TypeScript, Devin formatting and the test suites. It reports failed groups together, then exits nonzero.
-
-The [evaluation index](evals/README.md) distinguishes the offline checks in this suite from the opt-in live runs. The [fullscreen adapter](packages/src/ui/reading-position.ts) ships with the package. The [Pi core patches](evals/rendering/README.md#upstream-experiments) are experiments for a separate checkout.
 
 [Context evaluations](evals/context/README.md) are separate from the test suite. Start with `node --import tsx evals/context/run.mjs --hard --arm history` for offline replays. The [48 coding trials](evals/context/coding/README.md) used Pi’s native summarizer and executable package tests, not the fixed checkpoints in the replay harness.
 

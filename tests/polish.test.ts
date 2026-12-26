@@ -585,7 +585,7 @@ test('nested edit uses result ID, not truncated preview; failures suppress chang
   assert.match(view(edit), /rejected/);
 });
 
-test('small local write shows before and after; no history falls back to labeled content', t => {
+test('small local write previews diffs on Linux and labeled content without a snapshot', t => {
   const cwd = mkdtempSync(join(homedir(), 'Temp/polish-write-'));
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   const { emit, row } = fixture(cwd);
@@ -600,7 +600,8 @@ test('small local write shows before and after; no history falls back to labeled
   w.updateResult(output('', { calls: [call] }));
   assert.equal(view(w).trim(), '✓ write');
   w.setExpanded(true);
-  assert.match(view(w), /-1 old\s+\+1 new/);
+  if (process.platform === 'linux') assert.match(view(w), /-1 old\s+\+1 new/);
+  else assert.match(view(w), /written content\s+│ new/);
   const replay = row('other');
   replay.updateResult(output('', { calls: [{ ...call, id: 'other/1' }] }));
   replay.setExpanded(true);

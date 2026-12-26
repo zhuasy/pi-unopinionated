@@ -39,7 +39,7 @@ export npm_config_update_notifier=false
 prefix=$(npm prefix -g --logs-max=0)
 original_path=$PATH
 if ! $managed; then export PATH="$prefix/bin:$PATH"; fi
-pi_version=1.10.0
+pi_version=1.12.0
 npm_flags=(--ignore-scripts --no-audit --no-fund --loglevel=error)
 
 if $preview; then echo 'pi-unopinionated • preview only'; else echo 'pi-unopinionated'; fi
