@@ -47,6 +47,44 @@ test('/rename sets the Pi session name directly or prompts without clearing it o
   assert.deepEqual(notifications, ['Session name set: Login bug', 'Session name set: Login fix']);
 });
 
+test('/rename targets the owning Rex tab or split, never the active fallback', async t => {
+  const previous = process.env.REX_BLOCK;
+  process.env.REX_BLOCK = 'mine';
+  t.after(() => {
+    if (previous === undefined) delete process.env.REX_BLOCK;
+    else process.env.REX_BLOCK = previous;
+  });
+  const window = (window_id: string, ...ids: string[]) => ({
+    window_id, layers: [{ blocks: ids.map(block_id => ({ block_id })) }],
+  });
+  const windows = [window('active', 'other'), window('background', 'mine')];
+  const calls: string[][] = [], notices: string[] = [];
+  let rename!: Function;
+  sessionBasics({
+    on() {}, getSessionName() {}, setSessionName() {},
+    registerCommand(name: string, cmd: { handler: Function }) {
+      if (name === 'rename') rename = cmd.handler;
+    },
+    async exec(program: string, args: string[]) {
+      calls.push([program, ...args]);
+      return { code: 0, stdout: JSON.stringify({ windows }) };
+    },
+  } as any);
+  const run = () => rename('--login bug', { mode: 'tui', ui: { notify: (_: string, level: string) => notices.push(level) } });
+  await run();
+  windows[1] = window('background', 'mine', 'sibling');
+  await run();
+  windows.pop();
+  await run();
+  const inspect = ['rex', '--autostart=false', 'session', 'inspect', 'mine', '--json'];
+  assert.deepEqual(calls, [
+    inspect, ['rex', '--autostart=false', 'window', 'rename', '-s', 'mine', '--', 'background', '--login bug'],
+    inspect, ['rex', '--autostart=false', 'block', 'rename', '-s', 'mine', '--', 'mine', '--login bug'],
+    inspect,
+  ]);
+  assert.deepEqual(notices, ['info', 'info', 'warning']);
+});
+
 test('Bash defaults apply only to omitted timeouts, including nested calls', () => {
   let handle!: Function;
   sessionBasics({

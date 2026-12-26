@@ -1,17 +1,21 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
-import { execFile } from 'node:child_process';
-import { promisify } from 'node:util';
 
-async function renameInRex(block: string, name: string) {
-  const rex = (...args: string[]) =>
-    promisify(execFile)('rex', ['--autostart=false', ...args], { timeout: 1500 });
-  const { stdout } = await rex('window', 'inspect', '-s', block, '--json');
-  const view: { window_id: string; layers: { blocks: { block_id: string }[] }[] } = JSON.parse(stdout);
-  const panes = view.layers.flatMap(layer => layer.blocks);
-  // Never rename a fallback window or the whole tab when it's shared.
-  if (!panes.some(pane => pane.block_id === block)) throw Error('Rex pane not found');
-  const solo = panes.length === 1;
-  await rex(solo ? 'window' : 'block', 'rename', '-s', block, '--', solo ? view.window_id : block, name);
+async function renameInRex(pi: ExtensionAPI, block: string, name: string) {
+  const rex = async (...args: string[]) => {
+    const result = await pi.exec('rex', ['--autostart=false', ...args], { timeout: 1500 });
+    if (result.code !== 0 || result.killed) throw Error('Rex command failed');
+    return result.stdout;
+  };
+  // A session's active window is not necessarily the one running this Pi.
+  type Window = { window_id: string; layers: { blocks: { block_id: string }[] }[] };
+  const { windows }: { windows: Window[] } = JSON.parse(await rex('session', 'inspect', block, '--json'));
+  for (const window of windows) {
+    const panes = window.layers.flatMap(layer => layer.blocks);
+    if (!panes.some(pane => pane.block_id === block)) continue;
+    const solo = panes.length === 1;
+    return rex(solo ? 'window' : 'block', 'rename', '-s', block, '--', solo ? window.window_id : block, name);
+  }
+  throw Error('Rex pane not found');
 }
 
 export function bashTimeout(value = process.env.PI_BASH_TIMEOUT_SECONDS) {
@@ -37,7 +41,7 @@ export default function sessionBasics(pi: ExtensionAPI) {
       const saved = pi.getSessionName() ?? name;
       if (ctx.mode === 'tui' && process.env.REX_BLOCK) {
         try {
-          await renameInRex(process.env.REX_BLOCK, saved);
+          await renameInRex(pi, process.env.REX_BLOCK, saved);
         } catch {
           ctx.ui.notify(`Pi session renamed to ${saved}, but Rex couldn't update its label.`, 'warning');
           return;
