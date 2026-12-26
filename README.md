@@ -41,7 +41,7 @@ Use `/jobs` to see what’s running and `/jobs history` to check outcomes. For a
 301 passed, 0 failed. One PDF test skipped: Poppler was missing.
 ```
 
-A [background job](docs/runtime.md#background-jobs) runs a shell command. It doesn’t start another model turn. If you want a second opinion, a [Rex agent](docs/runtime.md#rex-agents) runs a separate Pi session in the same working directory, with your permissions.
+A [background job](docs/runtime.md#background-jobs) runs a shell command. By default it just posts a receipt. You can ask Pi to follow up when the command finishes or a monitor signals a change. If you want a second opinion, a [Rex agent](docs/runtime.md#rex-agents) runs a separate Pi session in the same working directory, with your permissions.
 
 ## Everyday controls
 

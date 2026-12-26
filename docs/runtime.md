@@ -48,10 +48,14 @@ Background jobs are on by default. A job runs Bash with the same permissions as 
 
 | In Pi | In Codemode | Purpose |
 | --- | --- | --- |
-| `/jobs` | `await tools.jobs.list({})` | List recent IDs and states. The footer shows the running count when space permits. |
+| `/jobs` | `await tools.jobs.list({})` | List active jobs first in Pi, including names, elapsed seconds, progress and wake settings. The footer shows one job or the running count. |
 | `/jobs stop ID` | `await tools.jobs.stop({id})` | Request cancellation. Check again if the job is still running. |
+| `/jobs wake ID` | — | Start a follow-up on completion, even if launched without one. |
+| `/jobs mute ID` | — | Disable completion and event wakes without stopping the command. |
 | `/jobs history` | — | Show the last 16 recorded outcomes on this branch. |
 | — | `await tools.jobs.read({id})` | Check one job and retrieve its output while the handle is available. |
+
+In slash commands, a unique prefix of the ID is enough. Use the full ID in Codemode. Muting clears pending events; `/jobs wake` restores completion only.
 
 ### Run and check a command
 
@@ -69,14 +73,33 @@ In a **later** script, poll or wait up to 10 seconds. If the job is still runnin
 return await tools.jobs.read({ id: load('check-id'), waitMs: 5000 })
 ```
 
-Completion adds a line to the transcript without starting a model turn. Check `state` (`running`, `done`, `failed`, `cancelled`) and `exit_code` (nullable). A nonzero exit fails even if the tests passed. Pi’s nested launch snapshot can still say **unfinished**; the completion record shows the final state.
+By default, completion adds a line to the transcript without starting a model turn. Check `state` (`running`, `done`, `failed`, `cancelled`) and `exit_code` (nullable). A nonzero exit fails even if the tests passed. Pi’s nested launch snapshot can still say **unfinished**; the completion record shows the final state.
 
 A single complete Node spec or TAP summary adds a `tests` field and a line like “301 passed, 0 failed. One PDF test skipped: Poppler was missing.” Recognized reasons use fixed labels. Unknown reasons show counts only. Missing, duplicate or inconsistent totals leave just the command status.
+
+### Wake Pi without polling
+
+Set `wakeOnCompletion: true` to follow up on success or failure, or use `'failure'` for errors and timeouts only. Cancellation stays quiet. The follow-up includes the public name, job ID, duration and status, not the command or logs. Pi can retrieve the final output with `tools.jobs.read({ id })`.
+
+```js
+// Check the build and interrupt only if it fails
+return await tools.jobs.start({
+  name: 'Build checks', command: 'npm run check', timeout: 600, wakeOnCompletion: 'failure'
+})
+```
+
+To report progress from a trusted script, set `trackProgress: true` and print a line such as `PI_JOB_PROGRESS 64`. Pi shows the highest whole percentage seen (0–100) in the footer and `/jobs`. While running, `list` and `read` return `progress` and `elapsed_s`. Progress never starts a model turn and 100% does not mean the command exited.
+
+For a **trusted monitor**, set `wakeOnEvent: true` independently or alongside `wakeOnCompletion`. Have the monitor save its latest metrics, then print and flush a line like `PI_JOB_EVENT 1`. Increase the positive integer (up to nine digits) for each significant change. For example, the monitor can signal when comparison volume crosses a threshold or a new bucket boundary is covered. Pi receives only the job identity and a change notice. Tell Pi where to read the saved metrics; live logs aren’t exposed by `jobs.read`.
+
+- Signals come from Bash’s rolling output **before** result hooks. Any process writing to that output can trigger a turn. Markers that scroll out between updates can be missed.
+- The first signal can wake Pi immediately. Further signals coalesce to one event wake per job every 30 seconds while it runs. Completion is independent.
+- Progress and all wake options default to off. A wake can use model tokens. If Pi is busy, it combines pending notifications when the turn settles. Reading a finished job first clears its pending wake. Drafts, queued input and aborted turns suppress pending wakes; Pi doesn’t replay them later.
 
 ### Limits and cancellation
 
 - Up to four jobs can run at once. Pi keeps 16 handles, including running jobs. The [Bash timeout](setup.md#shell) applies unless overridden (1–3,600 seconds).
-- Output is available only after completion. Check `truncated`: `read()` returns at most the last 8,192 UTF-16 units after Bash hooks. History stores IDs, state, exit code and recognized test metadata, not commands or logs. Pi can still record tool arguments, results and overflow files separately.
+- Output is available only after completion. Check `truncated`: `read()` returns at most the last 8,192 UTF-16 units after Bash hooks. History stores IDs, public names, elapsed seconds, state, exit code and recognized test metadata, not commands or logs. Keep secrets out of names. Pi can still record tool arguments, results and overflow files separately.
 - Changing branches, switching chats, reloading or quitting cancels running jobs and drops handles and output. A stored ID doesn’t keep a job alive. Leaving a branch can prevent a completion record.
 - Cancellation doesn’t undo writes or guarantee that detached processes stop. Avoid overlapping writers and keep secrets out of commands.
 

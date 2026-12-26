@@ -30,6 +30,63 @@ async function until(check) {
   assert.fail('Timed out waiting for ' + check);
 }
 
+test('monitor coalesces bursts, ignores repeated snapshots and drops stale signals', async t => {
+  t.mock.timers.enable({ apis: ['Date', 'setTimeout'] });
+  let start, update, settled, pendingInput = false, branch = 'home';
+  const messages = [];
+  const command = Promise.withResolvers();
+  const ctx = {
+    hasUI: false, isIdle: () => true, hasPendingMessages: () => pendingInput,
+    sessionManager: {
+      getSessionId: () => 'chat', getLeafId: () => 'home', getBranch: () => [{ id: branch }],
+    },
+    executeTool: (_name, _args, opts) => {
+      update = text => opts.onUpdate({ content: [{ type: 'text', text }] });
+      return command.promise;
+    },
+  };
+  jobs({
+    registerTool(tool) { if (tool.name === 'jobs__start') start = tool.execute; },
+    registerCommand() {}, registerEntryRenderer() {}, appendEntry() {},
+    on(name, fn) { if (name === 'agent_settled') settled = fn; },
+    sendMessage(message) { messages.push(message); },
+  });
+  await start('launch', { command: 'monitor', wakeOnEvent: true }, undefined, undefined, ctx);
+  const signal = i => 'PI_JOB_EVENT ' + i + '\n';
+  update('PI_JOB_EVENT 1');
+  update('bad ' + signal(1) + signal(0) + signal('1 private'));
+  assert.equal(messages.length, 0);
+  update(signal(1));
+  assert.equal(messages.length, 1);
+  update(signal(1) + signal(2));
+  update(signal(3));
+  t.mock.timers.tick(29999);
+  assert.equal(messages.length, 1);
+  t.mock.timers.tick(1);
+  assert.equal(messages.length, 2);
+  update(signal(3) + signal(1));
+  t.mock.timers.tick(30000);
+  assert.equal(messages.length, 2);
+  update(signal(4));
+  update(signal(5));
+  settled({ aborted: true }, ctx);
+  t.mock.timers.tick(30000);
+  assert.equal(messages.length, 3);
+  pendingInput = true;
+  update(signal(6));
+  pendingInput = false;
+  ctx.isIdle = () => false;
+  update(signal(7));
+  settled({ aborted: true }, ctx);
+  update(signal(8));
+  branch = 'away';
+  settled({ aborted: false }, ctx);
+  branch = 'home';
+  settled({ aborted: false }, ctx);
+  assert.equal(messages.length, 3);
+  command.resolve({ result: { content: [] }, toolCall: { id: 'bash' } });
+});
+
 test('default background Bash through Pi and Codemode', async t => {
   for (const key of ['PI_JOBS', 'PI_BASH_TIMEOUT_SECONDS', 'PI_CHOOSER', 'PI_DEVIN_QUOTA']) {
     const previous = process.env[key];
@@ -158,11 +215,13 @@ test('default background Bash through Pi and Codemode', async t => {
     const before = calls.length;
     const rejected = await run(`
       let rejected = 0;
-      for (const args of [{command:' '}, {command:'true', timeout:3601}, {command:'true', extra:1}]) {
+      for (const args of [{command:' '}, {command:'true', timeout:3601}, {command:'true', extra:1},
+        {command:'true', wakeOnCompletion:'yes'}, {command:'true', wakeOnEvent:2},
+        {command:'true', name:'bad\\nlabel'}, {command:'true', name:'x'.repeat(41)}]) {
         try { await tools.jobs.start(args) } catch { rejected++ }
       }
       return rejected`);
-    assert.equal(rejected, 3);
+    assert.equal(rejected, 7);
     assert.equal(calls.length, before);
   });
 
@@ -202,7 +261,8 @@ test('default background Bash through Pi and Codemode', async t => {
     assert.equal(bash.status, 'unfinished');
     const disk = sdk.SessionManager.open(manager.getSessionFile());
     const receipt = receipts(disk).find(r => r.id === id);
-    assert.deepEqual(receipt, { id, state: 'failed', exit_code: 7, bash: bash.id,
+    assert.ok(Number.isInteger(receipt.elapsed_s) && receipt.elapsed_s >= 0);
+    assert.deepEqual(receipt, { id, state: 'failed', exit_code: 7, elapsed_s: receipt.elapsed_s, bash: bash.id,
       launch: snapshot.calls.find(c => c.name === 'jobs__start').id });
     assert.ok(!JSON.stringify(disk.buildSessionProjection().messages).includes('job-receipt'));
     assert.match(await command('history'), new RegExp(id + ' failed exit 7'));
@@ -210,10 +270,140 @@ test('default background Bash through Pi and Codemode', async t => {
     const theme = { fg: (_color, text) => text };
     const entry = disk.getBranch().find(e => e.customType === 'job-receipt' && e.data.id === id);
     const row = render(entry, {}, theme);
-    assert.equal(row.render(80).join('').trim(), 'Job ' + id + ' failed exit 7');
+    assert.equal(row.render(80).join('').trim(), 'Job ' + id + ' failed exit 7 · ' + receipt.elapsed_s + 's');
     assert.equal(render({ ...entry, data: { ...receipt, state: 'invented' } }, {}, theme), undefined);
     const r = await run(`return await tools.jobs.read({id:'${id}'})`);
     assert.deepEqual([r.output, r.exit_code, r.state], ['finished', 7, 'failed']);
+  });
+
+  const wakes = () => manager.getBranch().filter(e => e.customType === 'job-wake');
+  const launch = (command, opts) => run('return await tools.jobs.start(' + JSON.stringify({ command, ...opts }) + ')');
+  const gate = name => 'while [ ! -f ' + name + ' ]; do sleep .02; done; ';
+  const release = name => writeFileSync(join(cwd, name), '');
+  async function expectWake(name) {
+    const before = mock.state.callCount;
+    let messages;
+    mock.setResponses([ctx => {
+      messages = ctx.messages;
+      return ai.fauxAssistantMessage('acknowledged');
+    }]);
+    release(name);
+    await until(() => messages !== undefined);
+    await session.waitForIdle();
+    assert.equal(mock.state.callCount, before + 1);
+    const wake = wakes().at(-1);
+    assert.ok(JSON.stringify(messages).includes(wake.content));
+    return wake;
+  }
+
+  await t.test('opt-in wakes a real follow-up exactly once on success or failure, with metadata only', async () => {
+    for (const code of [0, 7]) {
+      const name = 'finish-' + code;
+      const { id } = await launch(gate(name) + 'printf private; exit ' + code, { wakeOnCompletion: true });
+      assert.ok(!('wakeOnCompletion' in calls.at(-1)));
+      const wake = await expectWake(name);
+      assert.match(wake.content, new RegExp(id + (code ? ' failed' : ' done') + ' exit ' + code));
+      assert.doesNotMatch(JSON.stringify(wake), /private|printf|finish-/);
+      assert.equal(wake.display, false);
+      assert.equal(receipts(manager).filter(r => r.id === id).length, 1);
+    }
+  });
+
+  await t.test('named monitors show progress without exposing output or waking on success', async () => {
+    const count = wakes().length;
+    const { id } = await launch('echo secret; echo PI_JOB_PROGRESS 150; echo PI_JOB_PROGRESS 64; '
+      + 'echo PI_JOB_PROGRESS 2; echo "PI_JOB_PROGRESS 99 secret"; ' + gate('progress') + 'exit 0',
+      { name: 'Coverage', trackProgress: true, wakeOnCompletion: 'failure' });
+    assert.deepEqual(Object.keys(calls.at(-1)).sort(), ['command', 'timeout']);
+    const live = await run(`return await tools.jobs.read({id:'${id}',waitMs:250})`);
+    assert.deepEqual([live.name, live.progress, live.output], ['Coverage', 64, '']);
+    assert.ok(live.elapsed_s >= 0);
+    assert.match(await command(''), /Coverage .* running 64% · \d+s · wake: failure/);
+    release('progress');
+    await until(() => receipts(manager).some(r => r.id === id));
+    assert.match(await command('history'), /Coverage .* done exit 0/);
+    assert.equal(wakes().length, count);
+    await launch(gate('broken') + 'exit 2', { name: 'Build', wakeOnCompletion: 'failure' });
+    assert.match((await expectWake('broken')).content, /Build .* failed exit 2/);
+  });
+
+  await t.test('change wake policy by short ID without stopping a job', async () => {
+    const count = wakes().length;
+    const { id } = await launch(gate('mute') + 'echo PI_JOB_EVENT 1; exit 3',
+      { wakeOnCompletion: true, wakeOnEvent: true });
+    assert.match(await command('mute ' + id.slice(0, 8)), /muted/);
+    release('mute');
+    await until(() => receipts(manager).some(r => r.id === id));
+    assert.equal(wakes().length, count);
+    const quiet = await launch(gate('arm') + 'exit 0', {});
+    assert.match(await command('wake ' + quiet.id), /wake on completion/);
+    assert.match((await expectWake('arm')).content, new RegExp(quiet.id + ' done'));
+  });
+
+  await t.test('jobs finishing during a turn share one follow-up unless read by that turn', async () => {
+    const count = wakes().length;
+    const opts = { wakeOnCompletion: true };
+    const a = await launch(gate('batch') + 'exit 0', opts);
+    const b = await launch(gate('batch') + 'exit 2', opts);
+    const c = await launch(gate('batch') + 'exit 3', opts);
+    const before = mock.state.callCount;
+    const code = `
+      await tools.bash({command:'touch batch'});
+      await tools.jobs.read({id:'${c.id}', waitMs:3000});
+      for (let i = 0; i < 30; i++) {
+        if (!(await tools.jobs.list()).some(j => j.state === 'running')) return true;
+        await tools.bash({command:'sleep .05'});
+      }`;
+    mock.setResponses([
+      ai.fauxAssistantMessage(ai.fauxToolCall('codemode', { code }), { stopReason: 'toolUse' }),
+      ai.fauxAssistantMessage('original turn'),
+      ai.fauxAssistantMessage('follow-up'),
+    ]);
+    await session.prompt('release jobs');
+    await session.waitForIdle();
+    assert.equal(mock.state.callCount, before + 3);
+    assert.equal(wakes().length, count + 1);
+    const wake = wakes().at(-1);
+    assert.match(wake.content, new RegExp(a.id + ' done'));
+    assert.match(wake.content, new RegExp(b.id + ' failed'));
+    assert.ok(!wake.content.includes(c.id));
+  });
+
+  await t.test('a draft or cancellation keeps the receipt without waking or replaying', async () => {
+    const count = wakes().length;
+    const draft = await launch(gate('draft') + 'exit 0', { wakeOnCompletion: true });
+    const runner = session.extensionRunner;
+    const before = mock.state.callCount;
+    runner.setUIContext({ getEditorText: () => 'typing', setStatus() {} }, 'tui');
+    try {
+      release('draft');
+      await until(() => receipts(manager).some(r => r.id === draft.id));
+      assert.equal(mock.state.callCount, before);
+    } finally {
+      runner.setUIContext(undefined);
+    }
+    const stopped = await launch('sleep 10', { wakeOnCompletion: true });
+    await command('stop ' + stopped.id);
+    await until(() => receipts(manager).some(r => r.id === stopped.id));
+    assert.equal(wakes().length, count);
+  });
+
+  await t.test('event signals wake before exit without streaming raw output or replaying a snapshot', async () => {
+    const count = wakes().length;
+    const { id } = await launch('echo private; echo "PI_JOB_EVENT 1 extra"; printf "PI_JOB_EVENT 1"; '
+      + gate('event') + 'echo; ' + gate('repeat') + 'echo "PI_JOB_EVENT 1"; echo other; '
+      + gate('end-event') + 'exit 0', { wakeOnEvent: true });
+    assert.ok(!('wakeOnEvent' in calls.at(-1)));
+    const wake = await expectWake('event');
+    assert.match(wake.content, new RegExp(id + ' signaled'));
+    assert.doesNotMatch(JSON.stringify(wake), /private|PI_JOB_EVENT/);
+    assert.match(await command(''), new RegExp(id + ' running'));
+    release('repeat');
+    const r = await run(`return await tools.jobs.read({id:'${id}', waitMs:100})`);
+    assert.deepEqual([r.state, r.output], ['running', '']);
+    release('end-event');
+    await until(() => receipts(manager).some(r => r.id === id));
+    assert.equal(wakes().length, count + 1);
   });
 
   await t.test('completed test jobs render outcome and reason in history and replay, never raw logs', async () => {
@@ -276,7 +466,7 @@ test('default background Bash through Pi and Codemode', async t => {
   await t.test('tree detaches handles, cancels the process and suppresses sibling receipts', async () => {
     const base = manager.getLeafId();
     const { id } = await one('printf private');
-    const racing = await run("return await tools.jobs.start({command:'printf race'})");
+    const racing = await launch('printf race', { wakeOnCompletion: true });
     const running = await run(`return await tools.jobs.start({command:'echo $$ > pid; exec sleep 10'})`);
     const pidFile = join(cwd, 'pid');
     await until(() => existsSync(pidFile) && Number(readFileSync(pidFile)) > 1);
@@ -291,7 +481,7 @@ test('default background Bash through Pi and Codemode', async t => {
   });
 
   await t.test('reload bounds blocked permission checks, cancels once and recovers metadata only', { timeout: 8000 }, async () => {
-    const { id } = await run("return await tools.jobs.start({command:'touch pending'})");
+    const { id } = await launch('touch pending', { wakeOnCompletion: true });
     assert.equal(calls.at(-1).command, 'touch pending');
     const oldRunner = session.extensionRunner;
     const reload = session.reload();
