@@ -52,6 +52,7 @@ test('preview and usage do not install anything or create a profile', (t) => {
   assert.equal(run('--typo').status, 2);
   const preview = run('--dry-run');
   assert.equal(preview.status, 0, preview.output);
+  assert.doesNotMatch(preview.output, /\x1b/);
   assert.match(preview.output, /Would create settings.json/);
   assert.match(preview.output, /Would link SYSTEM.md/);
   assert.match(preview.output, /Would install locked dependencies/);
@@ -60,6 +61,42 @@ test('preview and usage do not install anything or create a profile', (t) => {
   assert.match(preview.output, /Would use Pi at /);
   assert.doesNotMatch(preview.output, /browser|chrome/i);
   assert.equal(calls(), '');
+});
+
+test('terminal setup animates real phases, respects plain mode and propagates errors', t => {
+  if (!['darwin', 'linux'].includes(process.platform)) return t.skip('Unix PTY');
+  const { home, profile, stub } = fixture(t);
+  function tty(env = {}, flags = '--dry-run') {
+    return spawnSync('python3', ['-c', `import os, pty, sys
+def run():
+    os.environ["PATH"] = os.environ["HOME"] + "/bin:/usr/bin:/bin"
+    return pty.spawn(["/bin/bash", "-c", 'stty rows 24 cols 80; exec /bin/bash "$@"', "sh", *sys.argv[1:]])
+sys.exit(os.WEXITSTATUS(run()))
+`, join(root, 'install.sh'), ...(flags ? [flags] : [])], {
+      cwd: home, encoding: 'utf8', timeout: 10000,
+      env: { HOME: home, PATH: process.env.PATH, TERM: 'xterm-256color', PI_CODING_AGENT_DIR: profile, ...env },
+    });
+  }
+  const preview = tty();
+  if (preview.error?.code === 'ENOENT') return t.skip('python3 unavailable');
+  assert.equal(preview.status, 0, preview.stderr);
+  assert.match(preview.stdout, /\x1b\[38;5;.*▀/);
+  assert.match(preview.stdout, /No changes made\./);
+  assert.match(preview.stdout, /link SYSTEM\.md/);
+  for (const env of [{ NO_COLOR: '1' }, { CI: '1' }, { TERM: 'dumb' }]) {
+    const plain = tty(env);
+    assert.equal(plain.status, 0);
+    assert.doesNotMatch(plain.stdout, /\x1b/);
+    assert.match(plain.stdout, /Preview complete/);
+  }
+  assert.equal(existsSync(profile), false);
+  stub('npm', 'if [[ $1 == prefix ]]; then echo "$HOME"; else echo offline >&2; exit 17; fi');
+  const failed = tty({}, '');
+  assert.equal(failed.status, 17, failed.stdout);
+  assert.match(failed.stdout, /offline/);
+  assert.match(failed.stdout, /stopped at: 2\/3/);
+  assert.doesNotMatch(failed.stdout, /Pi is ready/);
+  assert.equal(existsSync(profile), false);
 });
 
 test('minimal installs preserve local choices, back up once and handle paths with spaces', (t) => {

@@ -11,6 +11,7 @@ Install or refresh Pi, the root package and your profile.
   -h, --help      Show this help
 
 Set PI_CODING_AGENT_DIR to choose a profile (default: ~/.pi/agent).
+Set NO_COLOR=1 to disable the interactive display.
 HELP
 }
 
@@ -33,6 +34,11 @@ trap 'printf "\npi-unopinionated stopped at: %s. Fix the error above and rerun .
 if ! command -v node >/dev/null || ! command -v npm >/dev/null ||
    ! node -e 'const [major, minor] = process.versions.node.split(".").map(Number); process.exit(major > 22 || (major === 22 && minor >= 19) ? 0 : 1)'; then
   fail 'Install Node.js 22.19+ and npm first (macOS: brew install node).'
+fi
+# The view runs this same installer with piped output. No terminal escape
+# sequences, interactive prompts or extra dependencies in the plain path.
+if [[ -t 1 && -t 2 && ${TERM:-dumb} != dumb && -z ${NO_COLOR:-} && -z ${CI:-} ]]; then
+  exec node "$root/scripts/install-ui.mjs" "$root/install.sh" "$@"
 fi
 export PI_CODING_AGENT_DIR="${PI_CODING_AGENT_DIR:-$HOME/.pi/agent}"
 export npm_config_update_notifier=false

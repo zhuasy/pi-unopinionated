@@ -20,6 +20,8 @@ Run the [full setup](../README.md#install) in a macOS or Linux terminal with Git
 
 To review before running, download [bootstrap.sh](../bootstrap.sh) and read it first. It installs the Git package from the default branch with `pi install`, not a pinned release. Pi manages the checkout under `~/.pi/agent/git/github.com/zhuasy/pi-unopinionated`. Don't edit files there; updates can replace them.
 
+The interactive installer shows a live pixel island and the current setup step. Run `NO_COLOR=1 ./install.sh` for plain text. Redirected output, CI and dumb terminals also use the plain installer.
+
 Setup links the system prompt, sets Codemode to `only` with `inlineBudget: 0`, fills missing defaults and creates MCP configuration if absent. An explicit `-codemode` in your tool settings is preserved. It preserves existing prompts, model and theme choices. Changed settings are backed up under `backups/` in the profile. Rerun setup to reapply the profile. Neither history nor folds is enabled by the installer.
 
 ### Extensions only

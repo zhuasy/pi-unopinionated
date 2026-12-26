@@ -20,6 +20,9 @@ main() {
       *) fail "Unknown option: $arg. Use --help for install options." ;;
     esac
   done
+  if [ -t 1 ] && [ -t 2 ] && [ "${TERM:-dumb}" != dumb ] && [ -z "${NO_COLOR:-}" ] && [ -z "${CI:-}" ]; then
+    printf '\n  \033[1mpi-unopinionated\033[38;5;121m_\033[0m   \033[38;5;81m↓\033[0m  GitHub setup\n\n'
+  fi
   for cmd in git curl bash; do
     command -v "$cmd" >/dev/null || fail "Install $cmd and retry."
   done
